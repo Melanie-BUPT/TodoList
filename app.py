@@ -2,6 +2,7 @@ import tkinter as tk
 import pandas as pd
 import os
 import json
+from datetime import date
 
 class CalendarTodoApp:
     def __init__(self, root, data_file='./data.csv', config_file='./config.json'):
@@ -10,6 +11,7 @@ class CalendarTodoApp:
 
         self.columns = []
         self.tasks = {}
+        self.next_id = 0
 
         self.column_width = 200
 
@@ -42,22 +44,40 @@ class CalendarTodoApp:
     def load_tasks(self):
         try:
             data = pd.read_csv(self.data_file)
+            max_id = -1
             for i, row in data.iterrows():
                 if row['Column'] not in self.columns:
                     self.columns.append(row['Column'])
                     self.tasks[row['Column']] = []
-                self.tasks[row['Column']].append(row['Description'])
+                
+                task_id = int(row['ID']) if 'ID' in row and pd.notna(row['ID']) else i
+                max_id = max(max_id, task_id)
+                
+                task_date = row['Date'] if 'Date' in row and pd.notna(row['Date']) else str(date.today())
+                completed = bool(row['Completed']) if 'Completed' in row and pd.notna(row['Completed']) else False
+
+                self.tasks[row['Column']].append({
+                    'id': task_id,
+                    'desc': row['Description'],
+                    'date': task_date,
+                    'completed': completed
+                })
+            self.next_id = max_id + 1
         except (FileNotFoundError, pd.errors.EmptyDataError):
             # No task file exists, so don't load in any tasks
-            pass
+            self.next_id = 0
         
     def save_tasks(self):
         data = []
-        id = 0
         for col in self.columns:
             for task in self.tasks[col]:
-                data.append({'ID': id, 'Column': col, 'Description': task})
-                id += 1
+                data.append({
+                    'ID': task['id'], 
+                    'Column': col, 
+                    'Description': task['desc'],
+                    'Date': task['date'],
+                    'Completed': task['completed']
+                })
         pd.DataFrame(data).to_csv(self.data_file, index=False)
 
     def setup_ui(self):
@@ -91,8 +111,17 @@ class CalendarTodoApp:
             
             # Add tasks from loaded data
             for task in self.tasks[col]:
-                task = tk.Label(frame, text=task, relief='raised', bd=1, padx=5, pady=5, bg="white", width=20)
-                task.pack(pady=2, fill="x")
+                task_frame = tk.Frame(frame, bg="white", bd=1, relief="raised")
+                task_frame.pack(pady=2, fill="x")
+                
+                var = tk.BooleanVar(value=task['completed'])
+                cb = tk.Checkbutton(task_frame, variable=var, bg="white", 
+                                    command=lambda t=task, v=var: self.toggle_task(t, v))
+                cb.pack(side="left")
+                
+                label_text = f"[{task['date']}] {task['desc']}"
+                lbl = tk.Label(task_frame, text=label_text, bg="white", anchor="w")
+                lbl.pack(side="left", fill="x", expand=True)
                 
             # Add a placeholder if no tasks exist
             if not self.tasks[col]:
@@ -117,8 +146,17 @@ class CalendarTodoApp:
         if entry_widget:
             entry_widget.delete(0, tk.END)
 
-        self.tasks[column].append(task_text)
+        self.tasks[column].append({
+            'id': self.next_id,
+            'desc': task_text,
+            'date': str(date.today()),
+            'completed': False
+        })
+        self.next_id += 1
         self.setup_ui()
+
+    def toggle_task(self, task, var):
+        task['completed'] = var.get()
             
     def add_column(self):
         dialog = tk.Toplevel(self.root)
